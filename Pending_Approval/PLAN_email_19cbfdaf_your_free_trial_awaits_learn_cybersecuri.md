@@ -1,5 +1,5 @@
 ---
-created: 2026-03-14T19:56:46Z
+created: 2026-04-04T12:11:23Z
 status: pending
 source_file: email_19cbfdaf_your_free_trial_awaits_learn_cybersecuri.md
 risk_level: MEDIUM

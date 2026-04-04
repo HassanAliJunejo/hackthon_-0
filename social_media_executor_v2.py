@@ -429,11 +429,21 @@ async def post_instagram(page, content: str, image: str | None = None) -> tuple[
 
     step = "navigate"
     try:
-        # 1. Navigate
+        # 1. Navigate with retry logic
         step = "navigate"
-        await page.goto("https://www.instagram.com/", timeout=NAV_TIMEOUT)
-        await page.wait_for_load_state("domcontentloaded")
-        await page.wait_for_timeout(2_000)
+        max_retries = 2
+        for attempt in range(max_retries):
+            try:
+                await page.goto("https://www.instagram.com/", timeout=NAV_TIMEOUT)
+                await page.wait_for_load_state("domcontentloaded")
+                await page.wait_for_timeout(3000)  # Extra wait for Instagram to fully load
+                break  # Success, exit retry loop
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    print(f"[INSTAGRAM] Navigation attempt {attempt + 1} failed, retrying...")
+                    await page.wait_for_timeout(2000)
+                else:
+                    raise  # Last attempt failed, re-raise
 
         # 2. Click Create / New Post button in the sidebar
         step = "open_composer"
@@ -698,8 +708,19 @@ async def execute(md_path: Path, headless: bool = False, dry_run: bool = False) 
             args          = [
                 "--no-sandbox",
                 "--disable-blink-features=AutomationControlled",
+                "--disable-web-security",
+                "--disable-features=VizDisplayCompositor",
+                "--disable-dev-shm-usage",
+                "--disable-quic",
+                "--disable-http2",
+                "--disable-extensions",
+                "--disable-gpu",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--window-size=1280,800",
             ],
             ignore_https_errors = True,
+            user_agent          = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         )
 
         page = context.pages[0] if context.pages else await context.new_page()

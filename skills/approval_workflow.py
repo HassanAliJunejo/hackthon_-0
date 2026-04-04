@@ -20,6 +20,7 @@ Configuration (.env):
     MCP_EMAIL_URL -- defaults to http://localhost:8000/send-email
 """
 
+import asyncio
 import json
 import os
 import re
@@ -204,6 +205,44 @@ def _execute_email(
         )
 
 
+def _execute_social_media(plan_path: Path, log_path: Path) -> tuple[bool, str]:
+    """
+    Execute social media post via social_media_executor_v2.
+    Supports: LinkedIn, Facebook, Instagram, Twitter/X
+    """
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "social_media_executor_v2",
+            str(_BASE_DIR / "social_media_executor_v2.py")
+        )
+        executor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(executor)
+        
+        # Parse the plan file to get platform and content
+        plan_content = plan_path.read_text(encoding="utf-8")
+        meta = _parse_frontmatter(plan_content)
+        
+        platform = meta.get("platform", "")
+        content = meta.get("content", "")
+        
+        if not platform or not content:
+            return False, "Missing platform or content in plan file"
+        
+        _log(log_path, f"Executing social media post: platform={platform}, content_preview={content[:60]}")
+        
+        # Execute the post (headless mode)
+        result = asyncio.run(executor.execute(md_path=plan_path, headless=True, dry_run=False))
+        
+        if "[SUCCESS]" in result:
+            return True, f"Posted to {platform} successfully"
+        else:
+            return False, result
+            
+    except Exception as e:
+        return False, f"Social media execution failed: {str(e)}"
+
+
 def _execute_unsupported(action_type: str) -> tuple[bool, str]:
     """
     Actions other than email have no automated MCP handler yet.
@@ -291,6 +330,13 @@ def run() -> str:
         if action_type == "email":
             params           = _extract_email_params(source_content, plan_content)
             success, detail  = _execute_email(params, log_path, plan_path.name)
+        elif action_type in ("linkedin", "api"):  # api includes social media
+            # Check if it's a social media post
+            if any(keyword in plan_content.lower() for keyword in 
+                   ["linkedin", "facebook", "instagram", "twitter", "platform"]):
+                success, detail = _execute_social_media(plan_path, log_path)
+            else:
+                success, detail = _execute_unsupported(action_type)
         else:
             success, detail  = _execute_unsupported(action_type)
 

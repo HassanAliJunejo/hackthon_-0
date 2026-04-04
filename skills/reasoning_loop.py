@@ -281,6 +281,19 @@ def run() -> str:
             requires_approval, approval_reasons = _detect_approval_triggers(tokens)
             risk_level = _assess_risk(tokens, requires_approval)
 
+            # ── DEDUPLICATION CHECK ──────────────────────────────────────
+            # If requires_approval and a plan already exists in Pending_Approval
+            # for this source file, skip processing to prevent duplicates
+            if requires_approval:
+                existing_plans = list(PENDING_DIR.glob(f"PLAN_{_slugify(md_path.stem)}*.md"))
+                if existing_plans:
+                    _log(
+                        log_path,
+                        f"SKIP (duplicate): {md_path.name} — plan already in Pending_Approval "
+                        f"({len(existing_plans)} existing plan(s))",
+                    )
+                    continue  # Skip this file, move to next
+
             # Unique plan filename
             slug      = _slugify(md_path.stem)
             plan_name = f"PLAN_{slug}.md"

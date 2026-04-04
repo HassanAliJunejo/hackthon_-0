@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Personal AI Employee - Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --secondary: #64748b;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --info: #3b82f6;
+            --dark: #1e293b;
+            --light: #f8fafc;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .dashboard-container {
+            padding: 1rem;
+        }
+
+        .header {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        .header h1 {
+            color: var(--dark);
+            font-weight: 700;
+            margin: 0;
+            font-size: 1.75rem;
+        }
+
+        .header .subtitle {
+            color: var(--secondary);
+            font-size: 0.95rem;
+        }
+
+        .stat-card {
+            background: white;
+            border-radius: 15px;
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            transition: all 0.3s ease;
+            border-left: 4px solid var(--primary);
+            min-height: 120px;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.15);
+        }
+
+        .stat-card.inbox { border-left-color: var(--info); }
+        .stat-card.needs-action { border-left-color: var(--warning); }
+        .stat-card.pending { border-left-color: var(--danger); }
+        .stat-card.approved { border-left-color: var(--success); }
+        .stat-card.done { border-left-color: var(--secondary); }
+
+        .stat-card .icon {
+            font-size: 2rem;
+            opacity: 0.2;
+            position: absolute;
+            right: 1rem;
+            top: 1rem;
+        }
+
+        .stat-card .number {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--dark);
+            line-height: 1;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-card .label {
+            color: var(--secondary);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .control-panel {
+            background: white;
+            border-radius: 15px;
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .btn-orchestrator {
+            padding: 0.6rem 1.25rem;
+            font-weight: 600;
+            border-radius: 10px;
+            transition: all 0.3s ease;
+            font-size: 0.9rem;
+            white-space: nowrap;
+        }
+
+        .btn-orchestrator:hover {
+            transform: scale(1.05);
+        }
+
+        .file-list {
+            background: white;
+            border-radius: 15px;
+            padding: 1.25rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .file-item {
+            padding: 0.75rem;
+            border-bottom: 1px solid #e2e8f0;
+            transition: background 0.2s ease;
+        }
+
+        .file-item:hover {
+            background: #f8fafc;
+        }
+
+        .file-item:last-child {
+            border-bottom: none;
+        }
+
+        .badge-risk-high { background: var(--danger); }
+        .badge-risk-medium { background: var(--warning); }
+        .badge-risk-low { background: var(--success); }
+
+        .log-viewer {
+            background: var(--dark);
+            color: #e2e8f0;
+            border-radius: 15px;
+            padding: 1rem;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            word-wrap: break-word;
+        }
+
+        .log-entry {
+            padding: 0.25rem 0;
+            border-bottom: 1px solid #334155;
+            word-break: break-word;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 0.4rem;
+        }
+
+        .status-running {
+            background: var(--success);
+            box-shadow: 0 0 10px var(--success);
+        }
+
+        .status-stopped { background: var(--secondary); }
+
+        .action-btn {
+            padding: 0.35rem 0.6rem;
+            font-size: 0.75rem;
+            border-radius: 8px;
+            margin: 0.15rem;
+        }
+
+        .modal-content { border-radius: 15px; }
+
+        .nav-tabs .nav-link {
+            color: var(--dark);
+            font-weight: 600;
+            border: none;
+            border-bottom: 3px solid transparent;
+            padding: 0.75rem 1rem;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+
+        .nav-tabs .nav-link.active {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+            background: transparent;
+        }
+
+        .tab-content { padding: 1rem 0; }
+
+        .list-group-item {
+            padding: 0.75rem;
+        }
+
+        .list-group-item h6 {
+            font-size: 0.9rem;
+            word-break: break-word;
+        }
+
+        /* ===== MOBILE RESPONSIVE ===== */
+        @media (max-width: 768px) {
+            .dashboard-container { padding: 0.5rem; }
+
+            .header {
+                padding: 1rem;
+                border-radius: 15px;
+                margin-bottom: 1rem;
+            }
+
+            .header h1 {
+                font-size: 1.3rem;
+            }
+
+            .header .subtitle {
+                font-size: 0.8rem;
+            }
+
+            .header .col-md-4 {
+                margin-top: 0.75rem;
+                text-align: left !important;
+            }
+
+            /* Stats grid: 3 columns on mobile */
+            .stat-card {
+                padding: 0.75rem;
+                margin-bottom: 0.5rem;
+                min-height: 90px;
+            }
+
+            .stat-card .icon {
+                font-size: 1.25rem;
+                right: 0.5rem;
+                top: 0.5rem;
+            }
+
+            .stat-card .number {
+                font-size: 1.4rem;
+            }
+
+            .stat-card .label {
+                font-size: 0.6rem;
+            }
+
+            /* Control panels stack vertically */
+            .control-panel {
+                padding: 1rem;
+                margin-bottom: 0.75rem;
+            }
+
+            .btn-orchestrator {
+                padding: 0.75rem 1rem;
+                font-size: 0.85rem;
+                width: 100%;
+                margin-bottom: 0.5rem;
+                min-height: 44px; /* Touch-friendly */
+            }
+
+            .d-flex.gap-2 {
+                flex-direction: column !important;
+                gap: 0.5rem !important;
+            }
+
+            /* Tabs horizontal scroll */
+            .nav-tabs {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                flex-wrap: nowrap !important;
+                white-space: nowrap;
+            }
+
+            .nav-tabs .nav-link {
+                font-size: 0.8rem;
+                padding: 0.6rem 0.8rem;
+                min-height: 44px; /* Touch-friendly */
+            }
+
+            .file-list {
+                padding: 0.75rem;
+                margin-bottom: 0.75rem;
+            }
+
+            .list-group-item {
+                padding: 0.6rem;
+            }
+
+            .list-group-item h6 {
+                font-size: 0.8rem;
+            }
+
+            /* Action buttons in vertical stack on mobile */
+            .list-group-item .d-flex {
+                flex-direction: column !important;
+                gap: 0.5rem;
+            }
+
+            .list-group-item .d-flex > div:last-child {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.25rem;
+                width: 100%;
+            }
+
+            .list-group-item .d-flex > div:last-child .btn {
+                flex: 1;
+                min-width: calc(50% - 0.125rem);
+                min-height: 40px;
+            }
+
+            .action-btn {
+                font-size: 0.75rem;
+                padding: 0.5rem 0.75rem;
+                min-height: 40px;
+            }
+
+            .log-viewer {
+                font-size: 0.7rem;
+                padding: 0.75rem;
+                max-height: 300px;
+            }
+
+            .modal-dialog {
+                margin: 0.5rem;
+                max-width: calc(100% - 1rem);
+            }
+
+            .modal-body pre {
+                font-size: 0.7rem;
+                max-height: 60vh;
+                padding: 0.75rem;
+            }
+        }
+
+        @media (max-width: 400px) {
+            .header h1 { font-size: 1.1rem; }
+            .header .subtitle { font-size: 0.7rem; }
+            .stat-card .number { font-size: 1.2rem; }
+            .stat-card .label { font-size: 0.55rem; }
+            .control-panel h5 { font-size: 0.9rem; }
+            .quick-stats h3 { font-size: 1.1rem !important; }
+        }
+
+        @media (min-width: 769px) and (max-width: 992px) {
+            .stat-card .number { font-size: 1.6rem; }
+        }
+
+        @media (min-width: 1200px) {
+            .dashboard-container { padding: 2rem; }
+            .header h1 { font-size: 2rem; }
+        }
+
+        .stat-card, .control-panel, .file-list, .btn-orchestrator {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body>
+    <div class="container dashboard-container">
+        <!-- Header -->
+        <div class="header">
+            <div class="row align-items-center">
+                <div class="col-md-8">
+                    <h1><i class="fas fa-robot"></i> Personal AI Employee</h1>
+                    <p class="subtitle mb-0">Autonomous Task Management Dashboard</p>
+                </div>
+                <div class="col-md-4 text-md-end text-start mt-2 mt-md-0">
+                    <div class="mb-2">
+                        <span class="status-indicator {{ 'status-running' if orchestrator.running else 'status-stopped' }}"></span>
+                        <strong>Orchestrator:</strong>
+                        {{ 'Running' if orchestrator.running else 'Stopped' }}
+                    </div>
+                    {% if orchestrator.started_at %}
+                    <small class="text-muted">Started: {{ orchestrator.started_at }}</small>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Stats Cards -->
+        <div class="row g-2">
+            <div class="col-4 col-md-2">
+                <div class="stat-card inbox position-relative">
+                    <i class="fas fa-inbox icon"></i>
+                    <div class="number">{{ stats.inbox }}</div>
+                    <div class="label">Inbox</div>
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="stat-card needs-action position-relative">
+                    <i class="fas fa-tasks icon"></i>
+                    <div class="number">{{ stats.needs_action }}</div>
+                    <div class="label">Needs Action</div>
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="stat-card position-relative">
+                    <i class="fas fa-clipboard-list icon"></i>
+                    <div class="number">{{ stats.plans }}</div>
+                    <div class="label">Plans</div>
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="stat-card pending position-relative">
+                    <i class="fas fa-clock icon"></i>
+                    <div class="number">{{ stats.pending }}</div>
+                    <div class="label">Pending</div>
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="stat-card approved position-relative">
+                    <i class="fas fa-check-circle icon"></i>
+                    <div class="number">{{ stats.approved }}</div>
+                    <div class="label">Approved</div>
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="stat-card done position-relative">
+                    <i class="fas fa-flag-checkered icon"></i>
+                    <div class="number">{{ stats.done }}</div>
+                    <div class="label">Done</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="row g-3 mt-2">
+            <div class="col-12 col-lg-6">
+                <div class="control-panel">
+                    <h5><i class="fas fa-cogs"></i> Orchestrator Control</h5>
+                    <hr>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-success btn-orchestrator flex-fill" id="btn-start"
+                                {% if orchestrator.running %}disabled{% endif %}
+                                onclick="startOrchestrator()">
+                            <i class="fas fa-play"></i> Start
+                        </button>
+                        <button class="btn btn-danger btn-orchestrator flex-fill" id="btn-stop"
+                                {% if not orchestrator.running %}disabled{% endif %}
+                                onclick="stopOrchestrator()">
+                            <i class="fas fa-stop"></i> Stop
+                        </button>
+                        <button class="btn btn-info btn-orchestrator flex-fill" onclick="refreshStats()">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                        <a href="/create-task" class="btn btn-primary btn-orchestrator flex-fill">
+                            <i class="fas fa-plus"></i> New Task
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <div class="control-panel quick-stats">
+                    <h5><i class="fas fa-chart-line"></i> Quick Stats</h5>
+                    <hr>
+                    <div class="row text-center g-2">
+                        <div class="col-4">
+                            <h3 class="text-primary mb-0 fs-4 fs-md-3">{{ stats.total_processed }}</h3>
+                            <small class="text-muted d-block">Total Processed</small>
+                        </div>
+                        <div class="col-4">
+                            <h3 class="text-success mb-0 fs-4 fs-md-3">{{ stats.done }}</h3>
+                            <small class="text-muted d-block">Completed</small>
+                        </div>
+                        <div class="col-4">
+                            <h3 class="text-warning mb-0 fs-4 fs-md-3">{{ stats.pending }}</h3>
+                            <small class="text-muted d-block">Awaiting</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="row mt-3">
+            <div class="col-12">
+                <div class="file-list">
+                    <ul class="nav nav-tabs" id="mainTabs" role="tablist">
+                        <li class="nav-item flex-fill text-center" role="presentation">
+                            <button class="nav-link active" id="pending-tab" data-bs-toggle="tab"
+                                    data-bs-target="#pending-content" type="button" role="tab">
+                                <i class="fas fa-clock"></i> Pending
+                            </button>
+                        </li>
+                        <li class="nav-item flex-fill text-center" role="presentation">
+                            <button class="nav-link" id="approved-tab" data-bs-toggle="tab"
+                                    data-bs-target="#approved-content" type="button" role="tab">
+                                <i class="fas fa-check"></i> Approved
+                            </button>
+                        </li>
+                        <li class="nav-item flex-fill text-center" role="presentation">
+                            <button class="nav-link" id="logs-tab" data-bs-toggle="tab"
+                                    data-bs-target="#logs-content" type="button" role="tab">
+                                <i class="fas fa-file-alt"></i> Logs
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content" id="mainTabsContent">
+                        <!-- Pending Approval Tab -->
+                        <div class="tab-pane fade show active" id="pending-content" role="tabpanel">
+                            <div id="pending-files-list">
+                                <div class="text-center py-4">
+                                    <div class="spinner-border text-primary" role="status"></div>
+                                    <p class="mt-2">Loading pending files...</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Approved Tab -->
+                        <div class="tab-pane fade" id="approved-content" role="tabpanel">
+                            <div id="approved-files-list">
+                                <div class="text-center py-4">
+                                    <div class="spinner-border text-primary" role="status"></div>
+                                    <p class="mt-2">Loading approved files...</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Logs Tab -->
+                        <div class="tab-pane fade" id="logs-content" role="tabpanel">
+                            <div class="log-viewer" id="log-viewer">
+                                <div class="text-center">
+                                    <div class="spinner-border text-light" role="status"></div>
+                                    <p class="mt-2">Loading logs...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- File View Modal -->
+    <div class="modal fade" id="fileViewModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2 py-md-3">
+                    <h5 class="modal-title fs-6 fs-md-5" id="fileViewTitle">File Content</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body px-2 px-md-3">
+                    <pre id="fileViewContent" class="bg-light p-2 p-md-3" style="max-height: 60vh; overflow-y: auto; font-size: 0.85rem;"></pre>
+                </div>
+                <div class="modal-footer py-2 py-md-3" id="fileViewActions">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Auto-refresh every 10 seconds
+        setInterval(refreshStats, 10000);
+
+        function refreshStats() {
+            fetch('/api/stats')
+                .then(response => response.json())
+                .then(data => {
+                    document.querySelector('.stat-card.inbox .number').textContent = data.inbox;
+                    document.querySelector('.stat-card.needs-action .number').textContent = data.needs_action;
+                    document.querySelectorAll('.stat-card')[2].querySelector('.number').textContent = data.plans;
+                    document.querySelectorAll('.stat-card')[3].querySelector('.number').textContent = data.pending;
+                    document.querySelectorAll('.stat-card')[4].querySelector('.number').textContent = data.approved;
+                    document.querySelectorAll('.stat-card')[5].querySelector('.number').textContent = data.done;
+                });
+
+            loadPendingFiles();
+        }
+
+        function startOrchestrator() {
+            fetch('/api/orchestrator/start', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('Orchestrator started!');
+                        location.reload();
+                    } else {
+                        alert('Error: ' + data.error);
+                    }
+                });
+        }
+
+        function stopOrchestrator() {
+            if (confirm('Are you sure you want to stop the orchestrator?')) {
+                fetch('/api/orchestrator/stop', { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            alert('Orchestrator stopped!');
+                            location.reload();
+                        } else {
+                            alert('Error: ' + data.error);
+                        }
+                    });
+            }
+        }
+
+        function loadPendingFiles() {
+            fetch('/api/files/pending')
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('pending-files-list');
+                    if (data.files.length === 0) {
+                        container.innerHTML = '<div class="text-center py-4 text-muted"><i class="fas fa-check-circle fa-3x mb-3"></i><p>No pending files</p></div>';
+                        return;
+                    }
+
+                    let html = '<div class="list-group">';
+                    data.files.forEach(file => {
+                        const platform = (file.metadata.platform || 'unknown').toLowerCase();
+                        const platformBadge = platform !== 'unknown'
+                            ? `<span class="badge bg-primary ms-2">${platform.toUpperCase()}</span>`
+                            : '';
+                        const risk = (file.metadata.risk_level || 'unknown').toLowerCase();
+                        html += `
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-1">${file.name} ${platformBadge}</h6>
+                                        <small class="text-muted">
+                                            <i class="fas fa-clock"></i> ${file.modified}
+                                            ${file.metadata.risk_level ? ` | <span class="badge badge-risk-${risk}">${file.metadata.risk_level}</span>` : ''}
+                                        </small>
+                                    </div>
+                                    <div>
+                                        <button class="btn btn-sm btn-success action-btn" onclick="approveAndPost('${file.name}')">
+                                            <i class="fas fa-check"></i> Approve & Post
+                                        </button>
+                                        <button class="btn btn-sm btn-info action-btn" onclick="viewFile('Pending_Approval/${file.name}')">
+                                            <i class="fas fa-eye"></i> View
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                    container.innerHTML = html;
+                });
+        }
+
+        function loadApprovedFiles() {
+            fetch('/api/files/approved')
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('approved-files-list');
+                    if (data.files.length === 0) {
+                        container.innerHTML = '<div class="text-center py-4 text-muted"><i class="fas fa-folder-open fa-3x mb-3"></i><p>No approved files</p></div>';
+                        return;
+                    }
+
+                    let html = '<div class="list-group">';
+                    data.files.forEach(file => {
+                        html += `
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-1">${file.name}</h6>
+                                        <small class="text-muted"><i class="fas fa-clock"></i> ${file.modified}</small>
+                                    </div>
+                                    <div>
+                                        <button class="btn btn-sm btn-info action-btn" onclick="viewFile('Approved/${file.name}')">
+                                            <i class="fas fa-eye"></i> View
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                    container.innerHTML = html;
+                });
+        }
+
+        function loadLogs() {
+            fetch('/api/logs/audit?limit=50')
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('log-viewer');
+                    if (data.length === 0) {
+                        container.innerHTML = '<div class="text-center text-muted">No logs available</div>';
+                        return;
+                    }
+
+                    let html = '';
+                    data.forEach(entry => {
+                        const statusColor = {
+                            'SUCCESS': '#10b981',
+                            'FAILED': '#ef4444',
+                            'ATTEMPT': '#f59e0b',
+                            'WARN': '#f59e0b',
+                            'ERROR': '#ef4444',
+                            'INFO': '#3b82f6'
+                        }[entry.status] || '#64748b';
+
+                        html += `
+                            <div class="log-entry">
+                                <span style="color: ${statusColor}">[${entry.status}]</span>
+                                <span class="text-muted">${entry.timestamp}</span>
+                                <span class="text-info">[${entry.source_skill}]</span>
+                                ${entry.action} - ${entry.detail}
+                                ${entry.error ? ` <span style="color: #ef4444">ERROR: ${entry.error}</span>` : ''}
+                            </div>
+                        `;
+                    });
+                    container.innerHTML = html;
+                    container.scrollTop = container.scrollHeight;
+                });
+        }
+
+        function approveAndPost(filename) {
+            if (confirm(`Approve AND post "${filename}" to the selected platform?`)) {
+                const btn = event.target.closest('button');
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Posting...';
+                btn.disabled = true;
+
+                fetch(`/api/approve-and-post/${filename}`, { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            if (data.post_result && data.post_result.success) {
+                                alert(`✅ Approved & Posted!\n${data.post_result.message}`);
+                            } else if (data.post_result) {
+                                alert(`✅ Approved!\n⚠️ Post: ${data.post_result.message}`);
+                            } else {
+                                alert('✅ File approved!');
+                            }
+                            loadPendingFiles();
+                            refreshStats();
+                        } else {
+                            alert('❌ Error: ' + data.error);
+                            btn.innerHTML = '<i class="fas fa-check"></i> Approve & Post';
+                            btn.disabled = false;
+                        }
+                    })
+                    .catch(err => {
+                        alert('❌ Network error: ' + err);
+                        btn.innerHTML = '<i class="fas fa-check"></i> Approve & Post';
+                        btn.disabled = false;
+                    });
+            }
+        }
+
+        function viewFile(filepath) {
+            fetch(`/api/file/view/${filepath}`)
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('fileViewTitle').textContent = data.filename;
+                    document.getElementById('fileViewContent').textContent = data.content;
+
+                    const actionsDiv = document.getElementById('fileViewActions');
+                    if (filepath.includes('Pending_Approval')) {
+                        actionsDiv.innerHTML = `
+                            <button class="btn btn-success" onclick="approveFile('${data.filename}'); bootstrap.Modal.getInstance(document.getElementById('fileViewModal')).hide();">
+                                <i class="fas fa-check"></i> Approve
+                            </button>
+                            <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                        `;
+                    } else {
+                        actionsDiv.innerHTML = `<button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>`;
+                    }
+
+                    new bootstrap.Modal(document.getElementById('fileViewModal')).show();
+                });
+        }
+
+        // Load data on tab clicks
+        document.getElementById('approved-tab').addEventListener('shown.bs.tab', loadApprovedFiles);
+        document.getElementById('logs-tab').addEventListener('shown.bs.tab', loadLogs);
+
+        // Initial load
+        loadPendingFiles();
+    </script>
+</body>
+</html>

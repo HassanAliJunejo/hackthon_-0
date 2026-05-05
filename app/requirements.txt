@@ -1,0 +1,30 @@
+# ============================================================
+# Social Media Auto-Poster Dashboard — Requirements
+# ============================================================
+
+# Web framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+jinja2>=3.1.4
+
+# Database
+sqlalchemy>=2.0.35
+aiosqlite>=0.20.0       # async SQLite driver
+
+# Data validation
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+
+# Playwright (browser automation)
+playwright>=1.47.0
+
+# File handling
+python-dotenv>=1.0.1
+aiofiles>=24.1.0
+
+# Scheduling / background
+anyio>=4.6.0
+
+# Utilities
+Pillow>=10.4.0          # image validation

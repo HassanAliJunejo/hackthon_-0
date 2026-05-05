@@ -207,14 +207,14 @@ def _execute_email(
 
 def _execute_social_media(plan_path: Path, log_path: Path) -> tuple[bool, str]:
     """
-    Execute social media post via social_media_executor_v2.
+    Execute social media post via social_media_executor_v3.
     Supports: LinkedIn, Facebook, Instagram, Twitter/X
     """
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "social_media_executor_v2",
-            str(_BASE_DIR / "social_media_executor_v2.py")
+            "social_media_executor_v3",
+            str(_BASE_DIR / "social_media_executor_v3.py")
         )
         executor = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(executor)
@@ -229,10 +229,10 @@ def _execute_social_media(plan_path: Path, log_path: Path) -> tuple[bool, str]:
         if not platform or not content:
             return False, "Missing platform or content in plan file"
         
-        _log(log_path, f"Executing social media post: platform={platform}, content_preview={content[:60]}")
+        _log(log_path, f"Executing social media post (V3): platform={platform}, content_preview={content[:60]}")
         
-        # Execute the post (headless mode)
-        result = asyncio.run(executor.execute(md_path=plan_path, headless=True, dry_run=False))
+        # Execute the post (headed mode to allow manual login if session expires)
+        result = asyncio.run(executor.execute(md_path=plan_path, headless=False, dry_run=False))
         
         if "[SUCCESS]" in result:
             return True, f"Posted to {platform} successfully"
@@ -297,6 +297,13 @@ def run() -> str:
     skipped:  list[str]  = []
 
     for plan_path in plan_files:
+        # Check for lock file (dashboard server worker might be processing this)
+        lock_path = plan_path.with_suffix(".lock")
+        if lock_path.exists():
+            _log(log_path, f"SKIP: {plan_path.name} is locked by another process.")
+            skipped.append(f"{plan_path.name} (locked)")
+            continue
+
         plan_content = plan_path.read_text(encoding="utf-8")
         meta         = _parse_frontmatter(plan_content)
 

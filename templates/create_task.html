@@ -193,6 +193,13 @@
                                 <strong>X / Twitter</strong>
                             </label>
                         </div>
+                        <div class="col-6 col-md-3">
+                            <input type="radio" class="btn-check" name="platform" id="platform_whatsapp" value="whatsapp">
+                            <label class="platform-option" for="platform_whatsapp">
+                                <i class="fab fa-whatsapp text-success"></i>
+                                <strong>WhatsApp</strong>
+                            </label>
+                        </div>
                     </div>
                 </div>
 
@@ -218,7 +225,7 @@
                 </div>
 
                 <!-- Hashtags -->
-                <div class="mb-4">
+                <div class="mb-4" id="hashtagsSection">
                     <label for="hashtags" class="form-label fw-bold">Hashtags (optional)</label>
                     <input type="text" class="form-control" id="hashtags" name="hashtags"
                            placeholder="#AI #ProductLaunch #Tech">
@@ -226,10 +233,10 @@
                 </div>
 
                 <!-- Image Upload (optional) -->
-                <div class="mb-4">
+                <div class="mb-4" id="imageUploadSection">
                     <label for="image" class="form-label fw-bold">Image (optional)</label>
                     <input type="file" class="form-control" id="image" name="image" accept="image/*">
-                    <div class="form-text">Upload image for Instagram post</div>
+                    <div class="form-text" id="imageHelpText">Upload image for post (recommended for Instagram and LinkedIn)</div>
                 </div>
 
                 <!-- Submit -->
@@ -257,7 +264,48 @@
             radio.addEventListener('change', () => {
                 document.querySelectorAll('.platform-option').forEach(e => e.classList.remove('selected'));
                 document.querySelector(`label[for="${radio.id}"]`).classList.add('selected');
+                
+                // Update UI based on platform
+                const platform = radio.value;
+                const helpText = document.getElementById('imageHelpText');
+                const titleLabel = document.querySelector('label[for="title"]');
+                const titleInput = document.getElementById('title');
+                const hashtagsSection = document.getElementById('hashtagsSection');
+                const imageSection = document.getElementById('imageUploadSection');
+
+                if (platform === 'whatsapp') {
+                    titleLabel.innerHTML = 'Contact Name / Group <span class="text-danger">*</span>';
+                    titleInput.placeholder = 'e.g., John Doe or Family Group';
+                    hashtagsSection.style.display = 'none';
+                    imageSection.style.display = 'none';
+                } else {
+                    titleLabel.innerHTML = 'Task Title <span class="text-danger">*</span>';
+                    titleInput.placeholder = 'e.g., Post about our new product launch';
+                    hashtagsSection.style.display = 'block';
+                    imageSection.style.display = 'block';
+                    
+                    if (platform === 'instagram') {
+                        helpText.textContent = 'Image is REQUIRED for Instagram posts';
+                    } else if (platform === 'linkedin') {
+                        helpText.textContent = 'Upload image for LinkedIn post (highly recommended for better engagement)';
+                    } else {
+                        helpText.textContent = 'Upload image for post (optional)';
+                    }
+                }
             });
+        });
+
+        // Initialize help text on page load
+        document.addEventListener('DOMContentLoaded', () => {
+            const selectedPlatform = document.querySelector('input[name="platform"]:checked');
+            if (selectedPlatform) {
+                const helpText = document.getElementById('imageHelpText');
+                if (selectedPlatform.value === 'instagram') {
+                    helpText.textContent = 'Image is REQUIRED for Instagram posts';
+                } else if (selectedPlatform.value === 'linkedin') {
+                    helpText.textContent = 'Upload image for LinkedIn post (highly recommended for better engagement)';
+                }
+            }
         });
     </script>
 </body>

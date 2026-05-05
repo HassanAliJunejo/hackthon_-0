@@ -47,6 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
+from twitter_logger import get_tracker, TwitterErrorCode
 
 # ---------------------------------------------------------------------------
 # Config
@@ -277,29 +278,120 @@ def _build_draft(
 # Tweepy posting (called ONLY after human approval)
 # ---------------------------------------------------------------------------
 
-def post_tweet(tweet_text: str) -> tuple[bool, str]:
+def post_tweet(tweet_text: str, post_file: str = "unknown", status_id: str = None) -> tuple[bool, str]:
     """
     Post tweet_text to X (Twitter) via Tweepy.
     Requires X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET in .env.
-    Returns (success, detail).
+    
+    Enhanced with detailed response capture and error classification.
+    
+    Args:
+        tweet_text: The tweet content
+        post_file: Name of the post file (for logging)
+        status_id: Optional status tracker ID (if None, creates new one)
+    
+    Returns:
+        (success, detail) tuple with detailed status information
     """
+    tracker = get_tracker()
+    
+    # Create status entry if not provided
+    if not status_id:
+        status_id = tracker.create_status(
+            post_file=post_file,
+            content=tweet_text,
+            platform="twitter",
+            source="x_publisher"
+        )
+    
+    # Update to posting status
+    tracker.update_status(status_id, "posting")
+    
+    # Validate credentials
     if not all([X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET]):
-        return False, "X API credentials not fully configured in .env."
+        error_code = TwitterErrorCode.INVALID_CREDENTIALS.value
+        error_msg = "X API credentials not fully configured in .env."
+        tracker.mark_failure(
+            status_id,
+            error_code=error_code,
+            error_message=error_msg,
+            step_failed="credential_validation"
+        )
+        return False, f"[ERROR] {error_code}: {error_msg}"
+    
     try:
-        import tweepy  # noqa: PLC0415
+        import tweepy
+        
+        # Authenticate with Tweepy
         client = tweepy.Client(
             consumer_key=X_API_KEY,
             consumer_secret=X_API_SECRET,
             access_token=X_ACCESS_TOKEN,
             access_token_secret=X_ACCESS_TOKEN_SECRET,
         )
+        
+        # Post the tweet
         response = client.create_tweet(text=tweet_text)
-        tweet_id = response.data["id"] if response.data else "unknown"
-        return True, f"Tweet posted: id={tweet_id}"
+        
+        # Extract response data
+        if response.data and "id" in response.data:
+            tweet_id = response.data["id"]
+            tweet_url = f"https://x.com/i/status/{tweet_id}"
+            
+            # Log success
+            tracker.mark_success(
+                status_id,
+                tweet_id=tweet_id,
+                tweet_url=tweet_url,
+                response_data={
+                    "id": tweet_id,
+                    "text": tweet_text,
+                    "posted_at": datetime.now(timezone.utc).isoformat()
+                }
+            )
+            
+            _log(f"Tweet posted successfully: id={tweet_id} url={tweet_url}")
+            return True, f"[SUCCESS] Tweet posted: id={tweet_id} | url={tweet_url}"
+        else:
+            # Unexpected response
+            error_code = TwitterErrorCode.API_ERROR.value
+            error_msg = f"Unexpected API response: {response.data}"
+            tracker.mark_failure(
+                status_id,
+                error_code=error_code,
+                error_message=error_msg,
+                step_failed="tweet_creation",
+                error_details={"response_data": str(response.data)}
+            )
+            _log(f"ERROR: {error_code}: {error_msg}")
+            return False, f"[ERROR] {error_code}: {error_msg}"
+            
     except ImportError:
-        return False, "tweepy not installed. Run: pip install tweepy"
-    except Exception as exc:  # noqa: BLE001
-        return False, f"Tweepy error: {exc}"
+        error_code = TwitterErrorCode.API_ERROR.value
+        error_msg = "tweepy not installed. Run: pip install tweepy"
+        tracker.mark_failure(
+            status_id,
+            error_code=error_code,
+            error_message=error_msg,
+            step_failed="import_tweepy"
+        )
+        return False, f"[ERROR] {error_code}: {error_msg}"
+        
+    except Exception as exc:
+        # Classify the error
+        error_code, error_message, error_details = tracker.classify_tweepy_error(exc)
+        
+        # Log failure
+        tracker.mark_failure(
+            status_id,
+            error_code=error_code,
+            error_message=error_message,
+            error_details=error_details,
+            step_failed="tweet_creation"
+        )
+        
+        _log(f"ERROR: Tweet failed | code={error_code} | msg={error_message}")
+        return False, f"[ERROR] {error_code}: {error_message}"
 
 
 # ---------------------------------------------------------------------------

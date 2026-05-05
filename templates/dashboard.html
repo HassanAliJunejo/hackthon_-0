@@ -513,6 +513,12 @@
                             </button>
                         </li>
                         <li class="nav-item flex-fill text-center" role="presentation">
+                            <button class="nav-link" id="posting-status-tab" data-bs-toggle="tab"
+                                    data-bs-target="#posting-status-content" type="button" role="tab">
+                                <i class="fas fa-paper-plane"></i> Posting Status
+                            </button>
+                        </li>
+                        <li class="nav-item flex-fill text-center" role="presentation">
                             <button class="nav-link" id="logs-tab" data-bs-toggle="tab"
                                     data-bs-target="#logs-content" type="button" role="tab">
                                 <i class="fas fa-file-alt"></i> Logs
@@ -537,6 +543,16 @@
                                 <div class="text-center py-4">
                                     <div class="spinner-border text-primary" role="status"></div>
                                     <p class="mt-2">Loading approved files...</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Posting Status Tab -->
+                        <div class="tab-pane fade" id="posting-status-content" role="tabpanel">
+                            <div id="posting-status-list">
+                                <div class="text-center py-4">
+                                    <div class="spinner-border text-primary" role="status"></div>
+                                    <p class="mt-2">Loading posting results...</p>
                                 </div>
                             </div>
                         </div>
@@ -734,6 +750,66 @@
                 });
         }
 
+        function loadPostingResults() {
+            fetch('/api/posting-results')
+                .then(response => response.json())
+                .then(data => {
+                    const container = document.getElementById('posting-status-list');
+                    if (data.results.length === 0) {
+                        container.innerHTML = '<div class="text-center py-4 text-muted"><i class="fas fa-paper-plane fa-3x mb-3"></i><p>No posting results yet. Approve and post a file to see results here.</p></div>';
+                        return;
+                    }
+
+                    let html = '<div class="list-group">';
+                    data.results.forEach(result => {
+                        const statusIcon = result.success 
+                            ? '<i class="fas fa-check-circle text-success"></i>' 
+                            : '<i class="fas fa-times-circle text-danger"></i>';
+                        
+                        const platformBadge = `<span class="badge bg-primary ms-2">${result.platform.toUpperCase()}</span>`;
+                        const successBadge = result.success 
+                            ? '<span class="badge bg-success ms-2">SUCCESS</span>' 
+                            : '<span class="badge bg-danger ms-2">FAILED</span>';
+                        
+                        const timestamp = result.timestamp || 'Unknown';
+                        const message = result.message || 'No message';
+                        
+                        html += `
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-1">${result.filename} ${platformBadge} ${successBadge}</h6>
+                                        <small class="text-muted">
+                                            <i class="fas fa-clock"></i> ${timestamp}
+                                        </small>
+                                    </div>
+                                    <div>${statusIcon}</div>
+                                </div>
+                                <div class="mt-2">
+                                    <small class="text-dark" style="font-size: 0.8rem; word-break: break-word;">
+                                        ${message}
+                                    </small>
+                                </div>
+                                ${!result.success && result.error ? `
+                                <div class="mt-2">
+                                    <small class="text-danger" style="font-size: 0.75rem;">
+                                        <strong>Error:</strong> ${result.error.type || 'Unknown'} - ${result.error.message || 'No details'}
+                                    </small>
+                                </div>
+                                ` : ''}
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                    container.innerHTML = html;
+                })
+                .catch(err => {
+                    console.error('Error loading posting results:', err);
+                    document.getElementById('posting-status-list').innerHTML = 
+                        '<div class="text-center py-4 text-danger">Error loading posting results</div>';
+                });
+        }
+
         function approveAndPost(filename) {
             if (confirm(`Approve AND post "${filename}" to the selected platform?`)) {
                 const btn = event.target.closest('button');
@@ -744,13 +820,7 @@
                     .then(response => response.json())
                     .then(data => {
                         if (data.success) {
-                            if (data.post_result && data.post_result.success) {
-                                alert(`✅ Approved & Posted!\n${data.post_result.message}`);
-                            } else if (data.post_result) {
-                                alert(`✅ Approved!\n⚠️ Post: ${data.post_result.message}`);
-                            } else {
-                                alert('✅ File approved!');
-                            }
+                            alert(`✅ ${data.message}\n\nCheck the "Posting Status" tab to see the result.`);
                             loadPendingFiles();
                             refreshStats();
                         } else {
@@ -792,6 +862,7 @@
 
         // Load data on tab clicks
         document.getElementById('approved-tab').addEventListener('shown.bs.tab', loadApprovedFiles);
+        document.getElementById('posting-status-tab').addEventListener('shown.bs.tab', loadPostingResults);
         document.getElementById('logs-tab').addEventListener('shown.bs.tab', loadLogs);
 
         // Initial load

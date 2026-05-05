@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Social Media Auto-Poster</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+               background: #f0f2f5; color: #1a1a2e; }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white; padding: 24px 32px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .header h1 { font-size: 24px; }
+        .header .badge { background: rgba(255,255,255,0.2); padding: 4px 12px;
+                         border-radius: 20px; font-size: 14px; }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+        /* Stats cards */
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                 gap: 16px; margin-bottom: 24px; }
+        .stat-card {
+            background: white; border-radius: 12px; padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); text-align: center;
+        }
+        .stat-card .number { font-size: 36px; font-weight: 700; }
+        .stat-card .label { color: #666; font-size: 14px; margin-top: 4px; }
+        .stat-card.success .number { color: #10b981; }
+        .stat-card.failed .number { color: #ef4444; }
+        .stat-card.pending .number { color: #f59e0b; }
+
+        /* Session status */
+        .sessions { display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
+        .session-chip {
+            display: flex; align-items: center; gap: 8px;
+            background: white; padding: 8px 16px; border-radius: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.06); font-size: 14px;
+        }
+        .session-chip .dot {
+            width: 10px; height: 10px; border-radius: 50%;
+        }
+        .session-chip .dot.saved { background: #10b981; }
+        .session-chip .dot.not_configured { background: #ef4444; }
+
+        /* Create post form */
+        .create-form {
+            background: white; border-radius: 12px; padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 24px;
+        }
+        .create-form h2 { margin-bottom: 16px; }
+        .create-form textarea {
+            width: 100%; min-height: 100px; padding: 12px; border: 1px solid #ddd;
+            border-radius: 8px; font-size: 14px; resize: vertical;
+        }
+        .platform-checks { display: flex; gap: 16px; margin: 12px 0; flex-wrap: wrap; }
+        .platform-checks label {
+            display: flex; align-items: center; gap: 6px; cursor: pointer;
+            padding: 8px 12px; border-radius: 8px; border: 1px solid #ddd;
+        }
+        .platform-checks label:has(input:checked) { border-color: #667eea; background: #f0f0ff; }
+        .file-input-wrap { margin: 12px 0; }
+        .btn {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white; border: none; padding: 12px 24px; border-radius: 8px;
+            font-size: 16px; cursor: pointer; font-weight: 600;
+        }
+        .btn:hover { opacity: 0.9; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Posts table */
+        .posts-section h2 { margin-bottom: 12px; }
+        .post-card {
+            background: white; border-radius: 12px; padding: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 12px;
+        }
+        .post-header { display: flex; justify-content: space-between; align-items: start; }
+        .post-content { flex: 1; }
+        .post-content .text { font-size: 14px; max-height: 60px; overflow: hidden;
+                               text-overflow: ellipsis; }
+        .post-content .meta { color: #888; font-size: 12px; margin-top: 4px; }
+        .post-actions { display: flex; gap: 8px; }
+        .btn-approve {
+            background: #10b981; color: white; border: none; padding: 8px 16px;
+            border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+        }
+        .btn-approve:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-delete {
+            background: #ef4444; color: white; border: none; padding: 8px 16px;
+            border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+        .status-badge {
+            display: inline-block; padding: 4px 10px; border-radius: 12px;
+            font-size: 12px; font-weight: 600;
+        }
+        .status-badge.pending { background: #fef3c7; color: #92400e; }
+        .status-badge.approved { background: #d1fae5; color: #065f46; }
+        .status-badge.success { background: #d1fae5; color: #065f46; }
+        .status-badge.failed { background: #fee2e2; color: #991b1b; }
+
+        /* Logs */
+        .log-entry {
+            display: flex; align-items: center; gap: 12px; padding: 8px 0;
+            border-bottom: 1px solid #f0f0f0; font-size: 13px;
+        }
+        .log-entry:last-child { border-bottom: none; }
+        .log-entry .platform-icon {
+            width: 32px; height: 32px; border-radius: 8px; display: flex;
+            align-items: center; justify-content: center; font-size: 16px;
+            color: white; font-weight: bold;
+        }
+        .log-entry .platform-icon.linkedin { background: #0077b5; }
+        .log-entry .platform-icon.twitter { background: #1da1f2; }
+        .log-entry .platform-icon.instagram { background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888); }
+        .log-entry .platform-icon.facebook { background: #1877f2; }
+        .log-entry a { color: #667eea; text-decoration: none; }
+        .log-entry a:hover { text-decoration: underline; }
+
+        .refresh-btn {
+            background: #667eea; color: white; border: none; padding: 6px 14px;
+            border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+
+        /* Toast notification */
+        .toast {
+            position: fixed; bottom: 24px; right: 24px; padding: 16px 24px;
+            border-radius: 8px; color: white; font-size: 14px; z-index: 1000;
+            opacity: 0; transform: translateY(20px); transition: all 0.3s;
+        }
+        .toast.show { opacity: 1; transform: translateY(0); }
+        .toast.success { background: #10b981; }
+        .toast.error { background: #ef4444; }
+
+        @media (max-width: 600px) {
+            .container { padding: 12px; }
+            .stats { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Social Media Auto-Poster</h1>
+        <span class="badge">Hackathon Edition</span>
+    </div>
+
+    <div class="container">
+        <!-- Stats -->
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="number" id="stat-total">0</div>
+                <div class="label">Total Posts</div>
+            </div>
+            <div class="stat-card pending">
+                <div class="number" id="stat-pending">0</div>
+                <div class="label">Pending Approval</div>
+            </div>
+            <div class="stat-card success">
+                <div class="number" id="stat-success">0</div>
+                <div class="label">Successfully Posted</div>
+            </div>
+            <div class="stat-card failed">
+                <div class="number" id="stat-failed">0</div>
+                <div class="label">Failed</div>
+            </div>
+        </div>
+
+        <!-- Session Status -->
+        <div class="sessions" id="sessions"></div>
+
+        <!-- Create Post Form -->
+        <div class="create-form">
+            <h2>Create New Post</h2>
+            <form id="create-form" onsubmit="return createPost(event)">
+                <textarea id="content" placeholder="Write your post content here..." required></textarea>
+
+                <div class="platform-checks">
+                    <label><input type="checkbox" value="linkedin" checked> LinkedIn</label>
+                    <label><input type="checkbox" value="twitter"> Twitter/X</label>
+                    <label><input type="checkbox" value="instagram"> Instagram</label>
+                    <label><input type="checkbox" value="facebook"> Facebook</label>
+                </div>
+
+                <div class="file-input-wrap">
+                    <input type="file" id="media-file" accept="image/*,video/*">
+                </div>
+
+                <button type="submit" class="btn" id="create-btn">Create Post</button>
+            </form>
+        </div>
+
+        <!-- Posts List -->
+        <div class="posts-section">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h2>Posts</h2>
+                <button class="refresh-btn" onclick="loadPosts()">Refresh</button>
+            </div>
+            <div id="posts-list"></div>
+        </div>
+
+        <!-- Platform Logs -->
+        <div style="margin-top: 24px;">
+            <h2>Platform Logs</h2>
+            <div id="logs-list"></div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // ── API helpers ──────────────────────────────────────────
+        async function api(path, opts = {}) {
+            const res = await fetch(path, {
+                headers: { 'Accept': 'application/json', ...opts.headers },
+                ...opts
+            });
+            if (!res.ok) {
+                const body = await res.text();
+                throw new Error(`${res.status}: ${body}`);
+            }
+            return res.json();
+        }
+
+        function showToast(msg, type = 'success') {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = `toast ${type} show`;
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+
+        // ── Load everything ────────────────────────────────────
+        async function loadAll() {
+            await Promise.all([loadStats(), loadSessions(), loadPosts(), loadLogs()]);
+        }
+
+        async function loadStats() {
+            const s = await api('/api/stats');
+            document.getElementById('stat-total').textContent = s.total_posts;
+            document.getElementById('stat-pending').textContent = s.pending;
+            document.getElementById('stat-success').textContent = s.success_count;
+            document.getElementById('stat-failed').textContent = s.failed_count;
+        }
+
+        async function loadSessions() {
+            const s = await api('/api/sessions');
+            const icons = { linkedin: 'in', twitter: 'X', instagram: 'ig', facebook: 'fb' };
+            const html = Object.entries(s).map(([k, v]) => `
+                <div class="session-chip">
+                    <span class="dot ${v}"></span>
+                    ${icons[k] || k}: ${v === 'saved' ? 'Session Saved' : 'Not Configured'}
+                </div>
+            `).join('');
+            document.getElementById('sessions').innerHTML = html;
+        }
+
+        async function loadPosts() {
+            const posts = await api('/api/posts');
+            const html = posts.map(p => {
+                const platforms = p.platforms.join(', ');
+                const statusClass = p.approved ? 'approved' : 'pending';
+                const statusText = p.approved ? 'Approved' : 'Pending';
+                const media = p.media_path ? `<br><small>Media: ${p.media_path.split('/').pop()}</small>` : '';
+                return `
+                    <div class="post-card">
+                        <div class="post-header">
+                            <div class="post-content">
+                                <div class="text">${escapeHtml(p.content)}</div>
+                                <div class="meta">
+                                    #${p.id} | Platforms: ${platforms}${media}
+                                    <br>Created: ${p.created_at}
+                                </div>
+                                ${p.logs && p.logs.length > 0 ? renderMiniLogs(p.logs) : ''}
+                            </div>
+                            <div class="post-actions">
+                                <span class="status-badge ${statusClass}">${statusText}</span>
+                                ${!p.approved ? `<button class="btn-approve" onclick="approve(${p.id})">Approve & Post</button>` : ''}
+                                <button class="btn-delete" onclick="deletePost(${p.id})">Delete</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            document.getElementById('posts-list').innerHTML = html || '<p>No posts yet.</p>';
+        }
+
+        function renderMiniLogs(logs) {
+            return '<div style="margin-top:8px;">' + logs.map(l => {
+                const cls = l.status;
+                return `<span class="status-badge ${cls}">${l.platform}: ${l.status}${l.post_url ? ` (<a href="${l.post_url}" target="_blank">link</a>)` : ''}${l.error_message ? ` (${escapeHtml(l.error_message.substring(0,40))})` : ''}</span> `;
+            }).join('') + '</div>';
+        }
+
+        async function loadLogs() {
+            const logs = await api('/api/logs');
+            const icons = { linkedin: 'in', twitter: 'X', instagram: 'ig', facebook: 'fb' };
+            const html = logs.slice(0, 20).map(l => `
+                <div class="log-entry">
+                    <div class="platform-icon ${l.platform}">${icons[l.platform] || l.platform[0].toUpperCase()}</div>
+                    <div>
+                        <strong>${l.platform}</strong> — <span class="status-badge ${l.status}">${l.status}</span>
+                        ${l.post_url ? `| <a href="${l.post_url}" target="_blank">View Post</a>` : ''}
+                        ${l.error_message ? `| Error: ${escapeHtml(l.error_message.substring(0,80))}` : ''}
+                        <br><small style="color:#888;">Post #${l.post_id} | ${l.started_at}</small>
+                    </div>
+                </div>
+            `).join('');
+            document.getElementById('logs-list').innerHTML = html || '<p>No logs yet.</p>';
+        }
+
+        // ── Actions ────────────────────────────────────────────
+        async function createPost(e) {
+            e.preventDefault();
+            const content = document.getElementById('content').value.trim();
+            const platforms = [];
+            document.querySelectorAll('.platform-checks input:checked').forEach(cb => platforms.push(cb.value));
+
+            if (!content) { showToast('Content is required', 'error'); return false; }
+            if (platforms.length === 0) { showToast('Select at least one platform', 'error'); return false; }
+
+            const btn = document.getElementById('create-btn');
+            btn.disabled = true;
+            btn.textContent = 'Creating...';
+
+            try {
+                const formData = new FormData();
+                formData.append('content', content);
+                formData.append('platforms', JSON.stringify(platforms));
+
+                const fileInput = document.getElementById('media-file');
+                if (fileInput.files[0]) {
+                    formData.append('image', fileInput.files[0]);
+                }
+
+                await api('/api/posts', { method: 'POST', body: formData });
+                showToast('Post created! Click Approve to publish.');
+                document.getElementById('content').value = '';
+                fileInput.value = '';
+                loadAll();
+            } catch (err) {
+                showToast(`Error: ${err.message}`, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Create Post';
+            }
+            return false;
+        }
+
+        async function approve(id) {
+            try {
+                const res = await api(`/api/posts/${id}/approve`, { method: 'POST' });
+                showToast(res.message);
+                loadAll();
+                // Auto-refresh after 5s to show posting results
+                setTimeout(loadAll, 5000);
+            } catch (err) {
+                showToast(`Error: ${err.message}`, 'error');
+            }
+        }
+
+        async function deletePost(id) {
+            if (!confirm('Delete this post?')) return;
+            try {
+                await api(`/api/posts/${id}`, { method: 'DELETE' });
+                showToast('Post deleted');
+                loadAll();
+            } catch (err) {
+                showToast(`Error: ${err.message}`, 'error');
+            }
+        }
+
+        function escapeHtml(text) {
+            const d = document.createElement('div');
+            d.textContent = text;
+            return d.innerHTML;
+        }
+
+        // ── Init ───────────────────────────────────────────────
+        document.addEventListener('DOMContentLoaded', loadAll);
+        // Auto-refresh every 10 seconds
+        setInterval(loadAll, 10000);
+    </script>
+</body>
+</html>

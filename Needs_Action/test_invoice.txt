@@ -1,2 +1,0 @@
-Invoice #1001
-Amount: 500 USD

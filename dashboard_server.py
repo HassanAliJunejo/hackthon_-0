@@ -27,6 +27,13 @@ from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, redirect, url_for, flash
 
+# Import Twitter status tracker (optional)
+try:
+    from twitter_logger import get_tracker
+    TWITTER_TRACKER_AVAILABLE = True
+except ImportError:
+    TWITTER_TRACKER_AVAILABLE = False
+
 # ---------------------------------------------------------------------------
 # Bootstrap
 # ---------------------------------------------------------------------------
@@ -51,6 +58,7 @@ DIRS = {
     "pending": _BASE_DIR / "Pending_Approval",
     "approved": _BASE_DIR / "Approved",
     "done": _BASE_DIR / "Done",
+    "failed": _BASE_DIR / "Failed",
     "logs": _BASE_DIR / "Logs",
     "reports": _BASE_DIR / "Reports",
 }
@@ -412,7 +420,7 @@ def create_task():
         if not title or not description:
             flash("Title and Description are required!", "danger")
             return redirect(url_for("create_task"))
-        if platform not in ("instagram", "facebook", "linkedin", "twitter", "generic"):
+        if platform not in ("instagram", "facebook", "linkedin", "twitter", "whatsapp", "generic"):
             platform = "generic"
 
         # Build post content — put content in FRONTMATTER where executor expects it
@@ -422,9 +430,9 @@ def create_task():
             if content_text:
                 content_text += "\n\n" + hashtags
 
-        # Handle image upload for Instagram
+        # Handle image upload for Instagram and LinkedIn
         image_field = ""
-        if platform == "instagram" and "image" in request.files:
+        if platform in ["instagram", "linkedin"] and "image" in request.files:
             img_file = request.files["image"]
             if img_file and img_file.filename and img_file.filename != "":
                 # Save image to images/ directory
@@ -479,8 +487,14 @@ import queue
 
 task_queue = queue.Queue()
 
+# Store posting results for dashboard display
+posting_results = {}
+posting_results_lock = threading.Lock()
+
 def _background_post_worker():
     """Worker thread that processes the approve-and-post queue."""
+    import traceback
+    
     while True:
         item = task_queue.get()
         if item is None:
@@ -488,35 +502,143 @@ def _background_post_worker():
 
         approved_file, platform, dirs_map = item
         result_msg = "Unknown error"
-
+        success = False
+        error_details = None
+        
+        # Implement locking mechanism
+        lock_file = approved_file.with_suffix(".lock")
+        if lock_file.exists():
+            print(f"[POST WORKER] Skipping {approved_file.name} - already being processed by another worker/lock.")
+            task_queue.task_done()
+            continue
+            
         try:
-            import asyncio
-            from social_media_executor_v2 import execute
-            result = asyncio.run(execute(approved_file, headless=False, dry_run=False))
-            result_msg = result.strip()
+            lock_file.touch()
+            
+            print(f"\n[POST WORKER] Starting post for: {approved_file.name}")
+            print(f"[POST WORKER] Platform: {platform}")
+            
+            # Wait for file to exist (race condition fix)
+            # The file may not have been moved to Approved yet by the API endpoint
+            print(f"[POST WORKER] Waiting for file to exist...")
+            for wait_count in range(20):  # Wait up to 10 seconds
+                if approved_file.exists():
+                    print(f"[POST WORKER] File found after {wait_count}s")
+                    break
+                import time
+                time.sleep(0.5)
+            else:
+                # File never appeared
+                result_msg = f"File not found in Approved after waiting: {approved_file.name}"
+                error_details = {"type": "FileNotFoundError", "message": str(approved_file)}
+                print(f"[POST WORKER] ERROR: {result_msg}")
+                
+                # Store result and continue
+                with posting_results_lock:
+                    posting_results[approved_file.name] = {
+                        "success": False,
+                        "message": result_msg,
+                        "platform": platform,
+                        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "error": error_details
+                    }
+                task_queue.task_done()
+                if lock_file.exists(): lock_file.unlink()
+                continue
 
-            # Move to Done if actually succeeded
-            if "[FAILED]" not in result and "[ERROR]" not in result and approved_file.exists():
-                done_file = dirs_map["done"] / approved_file.name
-                shutil.move(str(approved_file), str(done_file))
-        except ImportError:
-            result_msg = "Executor not found — file approved but not posted."
-        except Exception as e:
-            result_msg = f"Post failed: {type(e).__name__}: {e}"
+            try:
+                import asyncio
+                from social_media_executor_v3 import execute
 
-        # Write result to a status file so the dashboard can read it
+                # LinkedIn/Facebook/Instagram often need headed mode for interactive login if session expires
+                use_headless = False
+
+                print(f"[POST WORKER] Using headless={use_headless}")
+                print(f"[POST WORKER] Calling executor (V3)...")
+                
+                result = asyncio.run(execute(approved_file, headless=use_headless, dry_run=False))
+                result_msg = result.strip()
+                
+                print(f"[POST WORKER] Executor result: {result_msg[:100]}")
+                
+                success = "[SUCCESS]" in result_msg or "[SUCCESS]" in result.upper()
+
+                # Cleanup and move file
+                if approved_file.exists():
+                    if success:
+                        done_file = dirs_map["done"] / approved_file.name
+                        shutil.move(str(approved_file), str(done_file))
+                        result_msg += " [MOVED_TO_DONE]"
+                        print(f"[POST WORKER] SUCCESS - moved to Done")
+                    else:
+                        # Move to Failed folder on any failure
+                        failed_dir = dirs_map.get("failed")
+                        if failed_dir:
+                            failed_dir.mkdir(parents=True, exist_ok=True)
+                            failed_file = failed_dir / approved_file.name
+                            shutil.move(str(approved_file), str(failed_file))
+                            result_msg += " [MOVED_TO_FAILED]"
+                            print(f"[POST WORKER] FAILED - moved to Failed folder")
+
+            except ImportError as e:
+                result_msg = "Executor not found — file approved but not posted."
+                error_details = {"type": "ImportError", "module": "social_media_executor_v2"}
+                print(f"[POST WORKER] ImportError: {e}")
+            except Exception as e:
+                result_msg = f"Post failed: {type(e).__name__}: {e}"
+                error_details = {"type": type(e).__name__, "message": str(e)}
+                print(f"[POST WORKER] Exception: {e}")
+                print(f"[POST WORKER] Traceback: {traceback.format_exc()}")
+                
+                # Try to move to failed even on exception
+                if approved_file.exists():
+                    failed_dir = dirs_map.get("failed")
+                    if failed_dir:
+                        failed_dir.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(approved_file), str(failed_dir / approved_file.name))
+                        print(f"[POST WORKER] Exception - moved to Failed folder")
+
+        finally:
+            # Always remove the lock
+            if lock_file.exists():
+                lock_file.unlink()
+
+        # Store result for dashboard display
+        print(f"[POST WORKER] Storing result: success={success}")
+        with posting_results_lock:
+            posting_results[approved_file.name] = {
+                "success": success,
+                "message": result_msg,
+                "platform": platform,
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "error": error_details if not success else None
+            }
+        print(f"[POST WORKER] Result stored in posting_results")
+
+        # Write result to a status file
         status_file = approved_file.with_suffix(".result.md")
         if not status_file.exists():
-            status_file = dirs_map["approved"] / f"{approved_file.stem}.result.md"
+            # If original moved, write result to Done/Failed folder as appropriate? 
+            # For now, put in Approved if possible or same dir as moved file
+            if success:
+                status_file = dirs_map["done"] / f"{approved_file.stem}.result.md"
+            else:
+                status_file = dirs_map.get("failed", dirs_map["approved"]) / f"{approved_file.stem}.result.md"
         try:
             status_file.write_text(
-                f"# Post Result\n\nStatus: {result_msg}\n",
+                f"# Post Result\n\n"
+                f"**Status:** {'SUCCESS' if success else 'FAILED'}\n"
+                f"**Platform:** {platform}\n"
+                f"**Time:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"**Message:** {result_msg}\n",
                 encoding="utf-8"
             )
-        except Exception:
-            pass
+            print(f"[POST WORKER] Result file written: {status_file}")
+        except Exception as e:
+            print(f"[POST WORKER] Failed to write result file: {e}")
 
         task_queue.task_done()
+        print(f"[POST WORKER] Task done\n")
 
 # Start the background worker thread
 post_thread = threading.Thread(target=_background_post_worker, daemon=True)
@@ -537,24 +659,37 @@ def api_approve_and_post(filename):
 
     # Move to Approved first (so it disappears from Pending immediately)
     approved_file = DIRS["approved"] / filename
-    counter = 1
-    while approved_file.exists():
-        approved_file = DIRS["approved"] / f"{pending_file.stem}_{counter}{pending_file.suffix}"
-        counter += 1
+    
+    # If it already exists in Approved, we might be retrying a failed/stuck post
+    # but we should avoid creating POST_platform_title_1_2_3.md infinitely.
+    if approved_file.exists():
+        # Check if the content is the same, if so, just reuse it
+        if approved_file.read_text(encoding="utf-8") == content:
+            print(f"[APPROVE] File {filename} already exists in Approved with same content. Reusing.")
+        else:
+            # Create a unique name if content differs
+            counter = 1
+            while approved_file.exists():
+                approved_file = DIRS["approved"] / f"{pending_file.stem}_{counter}{pending_file.suffix}"
+                counter += 1
 
     try:
-        shutil.move(str(pending_file), str(approved_file))
+        if pending_file.exists():
+            shutil.move(str(pending_file), str(approved_file))
+        elif not approved_file.exists():
+            return jsonify({"error": "File disappeared from Pending and not found in Approved"}), 500
     except Exception as e:
         return jsonify({"error": f"Failed to approve: {str(e)}"}), 500
 
     # Queue the posting for background execution
-    if platform in ("instagram", "facebook", "linkedin", "twitter"):
+    if platform in ("instagram", "facebook", "linkedin", "twitter", "whatsapp"):
         task_queue.put((approved_file, platform, DIRS))
         return jsonify({
             "success": True,
-            "message": f"✅ Approved! Posting to {platform} in background. Check Logs folder for result.",
+            "message": f"✅ Approved! Posting to {platform.upper()} in background. Check the 'Posting Status' tab for results.",
             "platform": platform,
             "queued": True,
+            "approved_file": approved_file.name,
         })
 
     return jsonify({
@@ -562,6 +697,156 @@ def api_approve_and_post(filename):
         "message": f"File approved. Platform '{platform}' not supported for auto-posting.",
         "queued": False,
     })
+
+
+@app.route("/api/posting-results")
+def api_posting_results():
+    """Get recent posting results from background tasks."""
+    with posting_results_lock:
+        results = dict(posting_results)
+    
+    # Convert to list and sort by timestamp
+    result_list = []
+    for filename, data in results.items():
+        result_list.append({
+            "filename": filename,
+            **data
+        })
+    
+    result_list.sort(key=lambda x: x["timestamp"], reverse=True)
+    
+    return jsonify({
+        "count": len(result_list),
+        "results": result_list[:50]  # Last 50 results
+    })
+
+
+@app.route("/api/posting-result/<filename>")
+def api_posting_result_single(filename):
+    """Get posting result for a specific file."""
+    with posting_results_lock:
+        result = posting_results.get(filename)
+    
+    if not result:
+        return jsonify({"error": "Result not found", "filename": filename}), 404
+    
+    return jsonify({"filename": filename, **result})
+
+
+# ---------------------------------------------------------------------------
+# Twitter/X Status Tracking API Endpoints
+# ---------------------------------------------------------------------------
+
+@app.route("/api/twitter/status")
+def api_twitter_status_all():
+    """Get all recent Twitter posting statuses for dashboard display."""
+    if not TWITTER_TRACKER_AVAILABLE:
+        return jsonify({
+            "error": "Twitter status tracker not available",
+            "statuses": [],
+            "summary": {}
+        }), 503
+
+    try:
+        tracker = get_tracker()
+        limit = request.args.get("limit", 50, type=int)
+        status_filter = request.args.get("status", None)  # all, success, failed, posting
+        
+        if status_filter and status_filter != "all":
+            statuses = tracker.get_recent_statuses(limit=limit, status_filter=status_filter)
+        else:
+            statuses = tracker.get_recent_statuses(limit=limit)
+        
+        summary = tracker.get_status_summary()
+        
+        return jsonify({
+            "success": True,
+            "statuses": statuses,
+            "summary": summary,
+            "count": len(statuses)
+        })
+    except Exception as e:
+        return jsonify({
+            "error": f"Failed to retrieve Twitter statuses: {str(e)}",
+            "statuses": [],
+            "summary": {}
+        }), 500
+
+
+@app.route("/api/twitter/status/<status_id>")
+def api_twitter_status_single(status_id):
+    """Get a specific Twitter post status by ID."""
+    if not TWITTER_TRACKER_AVAILABLE:
+        return jsonify({"error": "Twitter status tracker not available"}), 503
+
+    try:
+        tracker = get_tracker()
+        status = tracker.get_status(status_id)
+        
+        if status:
+            return jsonify({
+                "success": True,
+                "status": status
+            })
+        else:
+            return jsonify({
+                "error": f"Status ID {status_id} not found",
+                "status": None
+            }), 404
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve status: {str(e)}"}), 500
+
+
+@app.route("/api/twitter/summary")
+def api_twitter_summary():
+    """Get Twitter posting summary for dashboard overview."""
+    if not TWITTER_TRACKER_AVAILABLE:
+        return jsonify({"error": "Twitter status tracker not available"}), 503
+
+    try:
+        tracker = get_tracker()
+        summary = tracker.get_status_summary()
+        
+        return jsonify({
+            "success": True,
+            "summary": summary
+        })
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve summary: {str(e)}"}), 500
+
+
+@app.route("/api/twitter/errors")
+def api_twitter_errors():
+    """Get recent Twitter posting errors with details."""
+    if not TWITTER_TRACKER_AVAILABLE:
+        return jsonify({"error": "Twitter status tracker not available"}), 503
+
+    try:
+        tracker = get_tracker()
+        limit = request.args.get("limit", 20, type=int)
+        
+        failed_statuses = tracker.get_recent_statuses(limit=limit, status_filter="failed")
+        
+        errors = []
+        for status in failed_statuses:
+            errors.append({
+                "id": status["id"],
+                "post_file": status["post_file"],
+                "content": status["content"][:100],
+                "error_code": status["error_code"],
+                "error_message": status["error_message"],
+                "step_failed": status["step_failed"],
+                "failed_at": status.get("failed_at"),
+                "attempts": status["attempts"]
+            })
+        
+        return jsonify({
+            "success": True,
+            "errors": errors,
+            "count": len(errors)
+        })
+    except Exception as e:
+        return jsonify({"error": f"Failed to retrieve errors: {str(e)}"}), 500
 
 # ---------------------------------------------------------------------------
 # Main
@@ -579,5 +864,6 @@ if __name__ == "__main__":
     # Ensure all directories exist
     for d in DIRS.values():
         d.mkdir(parents=True, exist_ok=True)
-    
-    app.run(host="0.0.0.0", port=5000, debug=True)
+
+    # Disable reloader to prevent killing background post workers
+    app.run(host="0.0.0.0", port=5000, debug=True, use_reloader=False)
